@@ -155,7 +155,13 @@ def _settled_amount_xno(block: dict[str, Any] | None) -> tuple[float, str] | Non
     if not block:
         return None
     contents = block.get("contents") or {}
-    if contents.get("type") != "state" or contents.get("subtype") != "send":
+    # block_info reports `subtype` at the top level of its answer, beside `amount` and
+    # `confirmed`; `contents` holds the signed block, which has no subtype field.
+    # `contents.subtype` is still read as a fallback.
+    subtype = block.get("subtype") or contents.get("subtype")
+    if contents.get("type") != "state" or subtype != "send":
+        return None
+    if str(block.get("confirmed")).lower() != "true":
         return None
     recipient = contents.get("link_as_account")
     amount_raw = block.get("amount")

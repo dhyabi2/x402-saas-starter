@@ -286,3 +286,47 @@ def test_rpc_url_policy_and_bounded_reads():
         with pytest.raises(ValueError):
             _rpc_call("block_info", data={}, rpc_url="https://rainstorm.city/api")
         assert m.call_args.kwargs["timeout"] == 10
+
+
+# block_info answer laid out as a Nano node returns it (json_block=true): `subtype` and
+# `confirmed` are top-level fields, and `contents` (the signed block) has no subtype.
+# Accounts, hashes and amounts are synthetic.
+PAYER = "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3"
+SELLER = "nano_1111111111111111111111111111111111111111111111111111hifc8npp"
+
+
+def node_block_info(amount_raw=10**29, destination=SELLER, confirmed="true", subtype="send"):
+    return {
+        "block_account": PAYER,
+        "amount": str(amount_raw),
+        "balance": "5000000000000000000000000000000",
+        "height": "31",
+        "local_timestamp": "1766500000",
+        "successor": "0" * 64,
+        "confirmed": confirmed,
+        "contents": {
+            "type": "state",
+            "account": PAYER,
+            "previous": "A" * 64,
+            "representative": PAYER,
+            "balance": "5000000000000000000000000000000",
+            "link": "B" * 64,
+            "link_as_account": destination,
+            "signature": "C" * 128,
+            "work": "0000000000000000",
+        },
+        "subtype": subtype,
+    }
+
+
+def test_verify_reads_subtype_from_the_node_answer():
+    ok = verify_nano_payment(pay_to=SELLER, required_xno="0.1", block=node_block_info())
+    assert ok["isValid"] is True
+    assert verify_nano_payment(pay_to=PAYER, required_xno="0.1", block=node_block_info())["isValid"] is False
+    assert verify_nano_payment(pay_to=SELLER, required_xno="0.1", block=node_block_info(10**29 - 1))["isValid"] is False
+    assert verify_nano_payment(pay_to=SELLER, required_xno="0.1", block=node_block_info(subtype="receive"))["isValid"] is False
+
+
+def test_verify_refuses_an_unconfirmed_send():
+    res = verify_nano_payment(pay_to=SELLER, required_xno="0.1", block=node_block_info(confirmed="false"))
+    assert res["isValid"] is False
