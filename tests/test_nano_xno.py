@@ -85,6 +85,37 @@ def test_verify_rejects_underpaid():
     assert "required" in res["reason"]
 
 
+def test_xno_to_raw_keeps_all_31_digits():
+    # 1234567890123456789012345678901 raw (> 2**53) needs 31 significant digits;
+    # the default 28-digit Decimal context rounded it to ...679000.
+    raw = 1234567890123456789012345678901
+    assert raw > 2**53
+    assert xno_to_raw("1.234567890123456789012345678901") == raw
+    assert xno_to_raw("340282366.920938463463374607431768211455") == 2**128 - 1
+    with pytest.raises(ValueError):
+        xno_to_raw("0.0000000000000000000000000000001")  # finer than 1 raw
+    with pytest.raises(ValueError):
+        xno_to_raw("NaN")
+
+
+def test_verify_rejects_one_raw_short():
+    # As floats, 10**30 - 1 raw and 1 XNO are both 1.0; in raw they differ.
+    recipient = REAL_BLOCK["contents"]["link_as_account"]
+    short = verify_nano_payment(
+        pay_to=recipient, required_xno="1", block=verify_factory(amount_raw=XNO_TO_RAW - 1)
+    )
+    assert short["isValid"] is False
+    big = 1234567890123456789012345678901
+    exact = verify_nano_payment(
+        pay_to=recipient, required_xno="1.234567890123456789012345678901", block=verify_factory(amount_raw=big)
+    )
+    assert exact["isValid"] is True
+    under = verify_nano_payment(
+        pay_to=recipient, required_xno="1.234567890123456789012345678901", block=verify_factory(amount_raw=big - 1)
+    )
+    assert under["isValid"] is False
+
+
 def test_verify_fails_closed_wrong_recipient():
     other = "nano_1111111111111111111111111111111111111111111111111111hifc8npp"
     res = verify_nano_payment(

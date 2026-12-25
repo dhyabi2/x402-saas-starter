@@ -39,7 +39,7 @@ def xno_to_raw(xno: float | int | str) -> int:
     Uses Decimal arithmetic for exactness (XNO has 30 decimals; floats cannot
     represent 10**30 exactly), so an XNO price is never silently rounded.
     """
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal, InvalidOperation, localcontext
 
     if not isinstance(xno, str):
         xno = str(xno)
@@ -47,13 +47,25 @@ def xno_to_raw(xno: float | int | str) -> int:
         d = Decimal(xno)
     except InvalidOperation as exc:
         raise ValueError(f"invalid XNO amount '{xno}'") from exc
+    if not d.is_finite():
+        raise ValueError(f"invalid XNO amount '{xno}'")
     if d <= 0:
         raise ValueError(f"amount must be positive, got {xno}")
-    return int(d * XNO_TO_RAW)
+    # The default Decimal context keeps 28 digits, so 1.234567890123456789012345678901
+    # XNO would round to ...679000 raw; raw amounts reach 39 digits.
+    with localcontext() as ctx:
+        ctx.prec = 80
+        raw = d * XNO_TO_RAW
+        if raw != raw.to_integral_value():
+            raise ValueError(f"XNO amount '{xno}' is finer than 1 raw")
+        return int(raw)
 
 
 def raw_to_xno(raw: int | str) -> float:
-    """Convert raw (int or numeric string) back to decimal XNO."""
+    """Convert raw (int or numeric string) to XNO as a float, for display only.
+
+    A float keeps about 16 significant digits: compare raw integers, never this.
+    """
     return int(raw) / XNO_TO_RAW
 
 
@@ -159,7 +171,7 @@ def _settled_amount_xno(block: dict[str, Any] | None) -> tuple[float, str] | Non
 def verify_nano_payment(
     *,
     pay_to: str,
-    required_xno: float,
+    required_xno: float | int | str,
     block: dict[str, Any] | None = None,
     rpc_url: str = DEFAULT_RPC_URL,
 ) -> dict[str, Any]:
@@ -172,8 +184,10 @@ def verify_nano_payment(
     Pass `block` to test against a known block; otherwise it is fetched by
     account_info + block_info over the public RPC.
     """
-    if required_xno <= 0:
-        return {"isValid": False, "amountXno": 0.0, "payer": "", "reason": "required amount must be positive"}
+    try:
+        required_raw = xno_to_raw(required_xno)
+    except ValueError as exc:
+        return {"isValid": False, "amountXno": 0.0, "payer": "", "reason": f"required amount must be positive: {exc}"}
     if not (block or rpc_url):
         return {"isValid": False, "amountXno": 0.0, "payer": "", "reason": "no block and no rpc_url"}
 
@@ -187,7 +201,8 @@ def verify_nano_payment(
             "reason": "no confirmed Nano send block found for pay_to",
         }
     amount_xno, recipient = settled
-    met = amount_xno >= required_xno and recipient == pay_to
+    # Compare in raw: as floats, a send 1 raw short of 1 XNO equals 1.0.
+    met = int(info["amount"]) >= required_raw and recipient == pay_to
     return {
         "isValid": met,
         "amountXno": amount_xno,
