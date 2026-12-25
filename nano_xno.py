@@ -27,7 +27,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 XNO_TO_RAW: int = 10**30  # 1 XNO = 10^30 raw (30 decimals)
-DEFAULT_RPC_URL: str = "https://rpc.nano.to"  # keyless public RPC
+DEFAULT_RPC_URL: str = "https://rainstorm.city/api"  # keyless public RPC
 
 # A Nano account can be unopened (no blocks yet) before its first receive.
 OPENED_RPC_ERRORS: tuple[str, ...] = ("Account not found", "Account not opened")

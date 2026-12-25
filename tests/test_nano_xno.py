@@ -269,7 +269,7 @@ def test_claim_survives_restart_and_is_one_to_one(tmp_path):
 def test_rpc_url_policy_and_bounded_reads():
     with pytest.raises(ValueError):
         assert_safe_rpc_url("http://rpc.example.com")
-    assert_safe_rpc_url("https://rpc.nano.to")
+    assert_safe_rpc_url("https://rainstorm.city/api")
     assert_safe_rpc_url("http://127.0.0.1:7076")
 
     class Big:
@@ -284,5 +284,5 @@ def test_rpc_url_policy_and_bounded_reads():
 
     with patch("nano_xno.urlopen", return_value=Big()) as m:
         with pytest.raises(ValueError):
-            _rpc_call("block_info", data={}, rpc_url="https://rpc.nano.to")
+            _rpc_call("block_info", data={}, rpc_url="https://rainstorm.city/api")
         assert m.call_args.kwargs["timeout"] == 10
